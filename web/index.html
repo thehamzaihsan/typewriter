@@ -1,0 +1,1581 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Typewriter — Distraction-free writing on a vintage machine</title>
+  <meta name="description" content="A native distraction-free typewriter app built in Rust with GPUI. Realistic carriage movement, recorded mechanical sounds, tunable character & ink shake, and styled exports." />
+  <link rel="icon" type="image/png" href="icon.png" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&family=Special+Elite&family=Xanh+Mono:ital@0;1&display=swap" rel="stylesheet" />
+  <style>
+    :root {
+      --desk: #141210;
+      --desk-2: #1c1916;
+      --surface: #221e1a;
+      --surface-hover: #2a2520;
+      --border: rgba(255, 248, 235, 0.09);
+      --border-strong: rgba(255, 248, 235, 0.18);
+      --paper: #f4ecd8;
+      --paper-edge: #e8dec5;
+      --ink: #1a1d24;
+      --ink-muted: #565148;
+      --text: #ece6dc;
+      --text-dim: #a39a8d;
+      --text-faint: #6f675d;
+      --brass: #d9a35b;
+      --brass-bright: #e9b975;
+      --brass-dim: rgba(217, 163, 91, 0.14);
+      --ribbon-red: #b3302a;
+      --radius: 14px;
+    }
+
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+
+    html { scroll-behavior: smooth; }
+
+    body {
+      background:
+        radial-gradient(1200px 620px at 50% -120px, rgba(217, 163, 91, 0.11), transparent 65%),
+        radial-gradient(900px 500px at 85% 25%, rgba(179, 48, 42, 0.05), transparent 60%),
+        var(--desk);
+      color: var(--text);
+      font-family: 'Xanh Mono', ui-monospace, SFMono-Regular, Menlo, monospace;
+      line-height: 1.6;
+      min-height: 100vh;
+      -webkit-font-smoothing: antialiased;
+    }
+
+    /* Subtle desk grain overlay */
+    body::before {
+      content: "";
+      position: fixed;
+      inset: 0;
+      pointer-events: none;
+      opacity: 0.035;
+      background-image: url("data:image/svg+xml,%3Csvg viewBox='0 0 200 200' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.85' numOctaves='3' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
+      z-index: 0;
+    }
+
+    .wrap {
+      position: relative;
+      z-index: 1;
+      max-width: 1040px;
+      margin: 0 auto;
+      padding: 0 24px;
+    }
+
+    /* Header */
+    header {
+      position: sticky;
+      top: 0;
+      z-index: 50;
+      backdrop-filter: blur(14px);
+      -webkit-backdrop-filter: blur(14px);
+      background: rgba(20, 18, 16, 0.78);
+      border-bottom: 1px solid var(--border);
+    }
+
+    .nav {
+      height: 64px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 16px;
+    }
+
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 11px;
+      text-decoration: none;
+      color: var(--text);
+      font-family: 'Xanh Mono', ui-monospace, monospace;
+      font-weight: 700;
+      font-size: 1.05rem;
+      letter-spacing: 0.01em;
+    }
+
+    .brand img {
+      width: 30px;
+      height: 30px;
+      border-radius: 7px;
+      box-shadow: 0 2px 8px rgba(0, 0, 0, 0.45);
+    }
+
+    .nav-links {
+      display: flex;
+      align-items: center;
+      gap: 24px;
+    }
+
+    .nav-links a.link {
+      color: var(--text-dim);
+      text-decoration: none;
+      font-size: 0.9rem;
+      transition: color 0.15s ease;
+    }
+
+    .nav-links a.link:hover { color: var(--text); }
+
+    .star-btn {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      padding: 7px 14px;
+      border-radius: 999px;
+      border: 1px solid rgba(217, 163, 91, 0.35);
+      background: linear-gradient(180deg, rgba(217, 163, 91, 0.16), rgba(217, 163, 91, 0.08));
+      color: var(--brass-bright);
+      text-decoration: none;
+      font-size: 0.875rem;
+      font-weight: 500;
+      transition: transform 0.15s ease, background 0.15s ease, border-color 0.15s ease;
+    }
+
+    .star-btn:hover {
+      transform: translateY(-1px);
+      border-color: rgba(233, 185, 117, 0.65);
+      background: linear-gradient(180deg, rgba(217, 163, 91, 0.24), rgba(217, 163, 91, 0.12));
+    }
+
+    .star-btn svg {
+      width: 15px;
+      height: 15px;
+      fill: currentColor;
+    }
+
+    .star-count {
+      padding-left: 8px;
+      border-left: 1px solid rgba(217, 163, 91, 0.28);
+      font-family: 'Xanh Mono', ui-monospace, monospace;
+      font-size: 0.85rem;
+      color: var(--text);
+    }
+
+    /* Hero */
+    .hero {
+      padding: 64px 0 40px;
+      text-align: center;
+    }
+
+    .eyebrow {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      padding: 5px 13px;
+      border-radius: 999px;
+      border: 1px solid var(--border-strong);
+      background: rgba(255, 255, 255, 0.03);
+      font-size: 0.8rem;
+      color: var(--text-dim);
+      margin-bottom: 24px;
+    }
+
+    .eyebrow .dot {
+      width: 7px;
+      height: 7px;
+      border-radius: 50%;
+      background: var(--brass);
+      box-shadow: 0 0 10px var(--brass);
+    }
+
+    .hero h1 {
+      font-family: 'Instrument Serif', Georgia, serif;
+      font-weight: 400;
+      font-size: clamp(2.8rem, 6.2vw, 4.6rem);
+      line-height: 1.04;
+      letter-spacing: -0.02em;
+      color: #f7f1e6;
+      max-width: 780px;
+      margin: 0 auto 18px;
+    }
+
+    .hero h1 em {
+      font-style: italic;
+      color: var(--brass-bright);
+    }
+
+    .hero p.lead {
+      font-size: 1.08rem;
+      color: var(--text-dim);
+      max-width: 580px;
+      margin: 0 auto 32px;
+    }
+
+    .hero-actions {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: center;
+      gap: 12px;
+      margin-bottom: 52px;
+    }
+
+    .btn-primary {
+      display: inline-flex;
+      align-items: center;
+      gap: 10px;
+      padding: 13px 24px;
+      border-radius: 10px;
+      background: linear-gradient(180deg, var(--brass-bright), var(--brass));
+      color: #19140e;
+      text-decoration: none;
+      font-weight: 600;
+      font-size: 0.96rem;
+      box-shadow: 0 10px 28px rgba(217, 163, 91, 0.24), inset 0 1px 0 rgba(255, 255, 255, 0.4);
+      transition: transform 0.15s ease, box-shadow 0.15s ease, filter 0.15s ease;
+      cursor: pointer;
+      border: none;
+    }
+
+    .btn-primary:hover {
+      transform: translateY(-1px);
+      filter: brightness(1.05);
+      box-shadow: 0 14px 34px rgba(217, 163, 91, 0.32), inset 0 1px 0 rgba(255, 255, 255, 0.45);
+    }
+
+    .btn-secondary {
+      display: inline-flex;
+      align-items: center;
+      gap: 9px;
+      padding: 13px 22px;
+      border-radius: 10px;
+      border: 1px solid var(--border-strong);
+      background: var(--surface);
+      color: var(--text);
+      text-decoration: none;
+      font-weight: 500;
+      font-size: 0.95rem;
+      transition: background 0.15s ease, border-color 0.15s ease, transform 0.15s ease;
+    }
+
+    .btn-secondary:hover {
+      background: var(--surface-hover);
+      border-color: rgba(255, 248, 235, 0.3);
+      transform: translateY(-1px);
+    }
+
+    /* Live Typewriter Stage (exact replica of src/machine.rs) */
+    .stage {
+      position: relative;
+      max-width: 960px;
+      margin: 0 auto 12px;
+      border-radius: 16px;
+      overflow: hidden;
+      border: 1px solid var(--border-strong);
+      background: radial-gradient(ellipse at 50% 35%, #2b2621 0%, #171411 72%, #0e0c0a 100%);
+      box-shadow: 0 28px 70px rgba(0, 0, 0, 0.65), inset 0 1px 0 rgba(255, 255, 255, 0.06);
+      cursor: text;
+    }
+
+    #tw-canvas {
+      display: block;
+      width: 100%;
+      height: auto;
+      aspect-ratio: 960 / 520;
+    }
+
+    .stage-input {
+      position: absolute;
+      opacity: 0;
+      pointer-events: none;
+      width: 1px;
+      height: 1px;
+    }
+
+    /* Section Headings */
+    section {
+      padding: 68px 0;
+    }
+
+    .section-head {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: flex-end;
+      justify-content: space-between;
+      gap: 20px;
+      margin-bottom: 28px;
+    }
+
+    .section-head h2 {
+      font-family: 'Instrument Serif', Georgia, serif;
+      font-weight: 400;
+      font-size: clamp(2rem, 4vw, 2.75rem);
+      line-height: 1.1;
+      color: #f7f1e6;
+    }
+
+    .section-head p {
+      color: var(--text-dim);
+      font-size: 0.96rem;
+      margin-top: 6px;
+    }
+
+    /* Download Panel */
+    .dl-panel {
+      background: linear-gradient(180deg, rgba(38, 33, 28, 0.9), rgba(26, 23, 20, 0.95));
+      border: 1px solid var(--border-strong);
+      border-radius: 18px;
+      padding: 28px;
+      box-shadow: 0 22px 54px rgba(0, 0, 0, 0.45);
+    }
+
+    .version-bar {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 16px;
+      padding-bottom: 22px;
+      margin-bottom: 24px;
+      border-bottom: 1px solid var(--border);
+    }
+
+    .version-picker {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      flex-wrap: wrap;
+    }
+
+    .version-picker label {
+      font-size: 0.82rem;
+      text-transform: uppercase;
+      letter-spacing: 0.08em;
+      color: var(--text-faint);
+      font-weight: 600;
+    }
+
+    .version-select {
+      appearance: none;
+      background: var(--desk) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 24 24' fill='none' stroke='%23d9a35b' stroke-width='2.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpolyline points='6 9 12 15 18 9'/%3E%3C/svg%3E") no-repeat right 14px center;
+      border: 1px solid var(--border-strong);
+      color: var(--text);
+      font-family: 'Xanh Mono', ui-monospace, monospace;
+      font-size: 0.95rem;
+      padding: 9px 38px 9px 14px;
+      border-radius: 9px;
+      cursor: pointer;
+      min-width: 190px;
+      transition: border-color 0.15s ease;
+    }
+
+    .version-select:focus {
+      outline: none;
+      border-color: var(--brass);
+    }
+
+    .version-meta {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      font-size: 0.86rem;
+      color: var(--text-dim);
+      flex-wrap: wrap;
+    }
+
+    .badge-latest {
+      display: inline-flex;
+      align-items: center;
+      padding: 3px 9px;
+      border-radius: 999px;
+      font-size: 0.74rem;
+      font-weight: 600;
+      text-transform: uppercase;
+      letter-spacing: 0.05em;
+      background: var(--brass-dim);
+      color: var(--brass-bright);
+      border: 1px solid rgba(217, 163, 91, 0.35);
+    }
+
+    .dl-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+      gap: 14px;
+    }
+
+    .dl-card {
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+      gap: 16px;
+      padding: 18px;
+      border-radius: 12px;
+      background: rgba(255, 255, 255, 0.025);
+      border: 1px solid var(--border);
+      transition: border-color 0.15s ease, background 0.15s ease, transform 0.15s ease;
+    }
+
+    .dl-card:hover {
+      background: rgba(255, 255, 255, 0.045);
+      border-color: var(--border-strong);
+      transform: translateY(-2px);
+    }
+
+    .dl-card.recommended {
+      border-color: rgba(217, 163, 91, 0.5);
+      background: linear-gradient(180deg, rgba(217, 163, 91, 0.09), rgba(255, 255, 255, 0.02));
+    }
+
+    .dl-card-top {
+      display: flex;
+      align-items: flex-start;
+      justify-content: space-between;
+      gap: 10px;
+    }
+
+    .dl-os {
+      font-weight: 600;
+      font-size: 1rem;
+      color: var(--text);
+    }
+
+    .dl-ext {
+      font-family: 'Xanh Mono', ui-monospace, monospace;
+      font-size: 0.78rem;
+      padding: 2px 8px;
+      border-radius: 6px;
+      background: rgba(255, 255, 255, 0.06);
+      color: var(--brass-bright);
+    }
+
+    .dl-desc {
+      font-size: 0.84rem;
+      color: var(--text-dim);
+      margin-top: 4px;
+    }
+
+    .dl-file-info {
+      font-family: 'Xanh Mono', ui-monospace, monospace;
+      font-size: 0.78rem;
+      color: var(--text-faint);
+      word-break: break-all;
+    }
+
+    .dl-action {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 8px;
+      width: 100%;
+      padding: 10px 14px;
+      border-radius: 8px;
+      font-size: 0.88rem;
+      font-weight: 500;
+      text-decoration: none;
+      background: rgba(255, 255, 255, 0.07);
+      color: var(--text);
+      border: 1px solid var(--border);
+      transition: background 0.15s ease, border-color 0.15s ease;
+    }
+
+    .dl-action:hover {
+      background: rgba(255, 255, 255, 0.13);
+      border-color: var(--border-strong);
+    }
+
+    .dl-card.recommended .dl-action {
+      background: var(--brass);
+      color: #19140e;
+      font-weight: 600;
+      border-color: transparent;
+    }
+
+    .dl-card.recommended .dl-action:hover {
+      background: var(--brass-bright);
+    }
+
+    .dl-empty {
+      padding: 28px 20px;
+      text-align: center;
+      border: 1px dashed var(--border-strong);
+      border-radius: 12px;
+      color: var(--text-dim);
+      font-size: 0.94rem;
+    }
+
+    .dl-empty a {
+      color: var(--brass-bright);
+      text-decoration: underline;
+    }
+
+    .dl-footer {
+      margin-top: 20px;
+      padding-top: 16px;
+      border-top: 1px solid var(--border);
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      font-size: 0.84rem;
+      color: var(--text-faint);
+    }
+
+    .dl-footer a {
+      color: var(--text-dim);
+      text-decoration: none;
+      border-bottom: 1px dotted var(--text-faint);
+    }
+
+    .dl-footer a:hover { color: var(--brass-bright); border-color: var(--brass-bright); }
+
+    /* Features */
+    .feat-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
+      gap: 16px;
+    }
+
+    .feat-card {
+      padding: 24px;
+      border-radius: var(--radius);
+      background: rgba(34, 30, 26, 0.65);
+      border: 1px solid var(--border);
+    }
+
+    .feat-num {
+      font-family: 'Xanh Mono', ui-monospace, monospace;
+      font-size: 0.78rem;
+      color: var(--brass);
+      margin-bottom: 10px;
+      letter-spacing: 0.08em;
+    }
+
+    .feat-card h3 {
+      font-size: 1.05rem;
+      font-weight: 600;
+      color: #f5efe4;
+      margin-bottom: 8px;
+    }
+
+    .feat-card p {
+      font-size: 0.9rem;
+      color: var(--text-dim);
+      line-height: 1.55;
+    }
+
+    /* Footer */
+    footer {
+      border-top: 1px solid var(--border);
+      padding: 36px 0 48px;
+      margin-top: 24px;
+    }
+
+    .foot-inner {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 16px;
+      font-size: 0.88rem;
+      color: var(--text-faint);
+    }
+
+    .foot-links {
+      display: flex;
+      align-items: center;
+      gap: 18px;
+    }
+
+    .foot-links a {
+      color: var(--text-dim);
+      text-decoration: none;
+    }
+
+    .foot-links a:hover { color: var(--brass-bright); }
+
+    @media (max-width: 640px) {
+      .nav-links a.link { display: none; }
+      .paper-sheet { padding: 26px 22px 36px; }
+      .platen-bar { margin: -6px -6px 0; }
+      .dl-panel { padding: 20px; }
+    }
+  </style>
+</head>
+<body>
+  <header>
+    <div class="wrap nav">
+      <a class="brand" href="#">
+        <img src="icon.png" alt="Typewriter logo" width="30" height="30" />
+        <span>Typewriter</span>
+      </a>
+      <nav class="nav-links">
+        <a class="link" href="#download">Download</a>
+        <a class="link" href="#features">Features</a>
+        <a class="star-btn" id="nav-star" href="https://github.com/thehamzaihsan/typewriter" target="_blank" rel="noopener">
+          <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 .25a.75.75 0 0 1 .673.418l1.882 3.815 4.21.612a.75.75 0 0 1 .416 1.279l-3.046 2.97.719 4.192a.751.751 0 0 1-1.088.791L8 12.347l-3.766 1.98a.75.75 0 0 1-1.088-.79l.72-4.194L.818 6.374a.75.75 0 0 1 .416-1.28l4.21-.611L7.327.668A.75.75 0 0 1 8 .25Z"/></svg>
+          <span>Star on GitHub</span>
+          <span class="star-count" id="star-count">—</span>
+        </a>
+      </nav>
+    </div>
+  </header>
+
+  <main class="wrap">
+    <section class="hero">
+      <div class="eyebrow">
+        <span class="dot"></span>
+        <span id="hero-version">Native Rust + GPUI &middot; Windows, macOS &amp; Linux</span>
+      </div>
+      <h1>Write on paper,<br /><em>one strike at a time.</em></h1>
+      <p class="lead">
+        A native distraction-free typewriter with a moving carriage, recorded Hermes mechanical sounds,
+        tunable character &amp; ink shake, and pixel-faithful PDF exports.
+      </p>
+      <div class="hero-actions">
+        <a class="btn-primary" id="hero-dl-btn" href="#download">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
+          <span id="hero-dl-label">Download Latest</span>
+        </a>
+        <a class="btn-secondary" href="https://github.com/thehamzaihsan/typewriter" target="_blank" rel="noopener">
+          <svg width="16" height="16" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><path d="M8 .25a.75.75 0 0 1 .673.418l1.882 3.815 4.21.612a.75.75 0 0 1 .416 1.279l-3.046 2.97.719 4.192a.751.751 0 0 1-1.088.791L8 12.347l-3.766 1.98a.75.75 0 0 1-1.088-.79l.72-4.194L.818 6.374a.75.75 0 0 1 .416-1.28l4.21-.611L7.327.668A.75.75 0 0 1 8 .25Z"/></svg>
+          <span>Star Repository</span>
+        </a>
+      </div>
+
+      <div class="stage" id="tw-stage" title="Click and type on the typewriter">
+        <canvas id="tw-canvas" width="960" height="520" aria-label="Interactive Typewriter preview"></canvas>
+        <input id="tw-input" class="stage-input" type="text" autocomplete="off" autocorrect="off" spellcheck="false" aria-label="Type on the typewriter" />
+      </div>
+    </section>
+
+    <section id="download">
+      <div class="section-head">
+        <div>
+          <h2>Download any version</h2>
+          <p>Choose a release below for Windows (.exe), macOS (.dmg), or Linux (.AppImage, .flatpak, .tar.gz).</p>
+        </div>
+      </div>
+
+      <div class="dl-panel">
+        <div class="version-bar">
+          <div class="version-picker">
+            <label for="version-select">Version</label>
+            <select id="version-select" class="version-select" aria-label="Select release version">
+              <option value="">Loading releases…</option>
+            </select>
+          </div>
+          <div class="version-meta" id="version-meta">
+            <span>Fetching releases from GitHub…</span>
+          </div>
+        </div>
+
+        <div id="dl-content">
+          <div class="dl-empty">Loading release assets from GitHub…</div>
+        </div>
+
+        <div class="dl-footer">
+          <span id="checksum-wrap">All releases are built automatically via GitHub Actions.</span>
+          <a id="release-page-link" href="https://github.com/thehamzaihsan/typewriter/releases" target="_blank" rel="noopener">
+            View release on GitHub &rarr;
+          </a>
+        </div>
+      </div>
+    </section>
+
+    <section id="features">
+      <div class="section-head">
+        <div>
+          <h2>Built for quiet focus</h2>
+          <p>Every detail modeled after a mechanical desk typewriter, rendered natively at 60+ fps.</p>
+        </div>
+      </div>
+
+      <div class="feat-grid">
+        <div class="feat-card">
+          <div class="feat-num">01 / CARRIAGE</div>
+          <h3>Fixed Printing Point</h3>
+          <p>The paper slides left beneath the ribbon vibrator as you type and feeds up smoothly on every carriage return.</p>
+        </div>
+        <div class="feat-card">
+          <div class="feat-num">02 / IMPERFECTION</div>
+          <h3>Character &amp; Ink Shake</h3>
+          <p>Tune character jitter and light/dark ink variation in percentages (0%&ndash;300%) for crisp print or worn-ribbon character.</p>
+        </div>
+        <div class="feat-card">
+          <div class="feat-num">03 / ACOUSTICS</div>
+          <h3>Real Mechanical Audio</h3>
+          <p>Embedded CC0 recordings of a Hermes Precisa 305 for keystrokes, spacebar, carriage return, platen feed, and margin bell.</p>
+        </div>
+        <div class="feat-card">
+          <div class="feat-num">04 / TYPOGRAPHY</div>
+          <h3>Bundled Typewriter Fonts</h3>
+          <p>Switch between classic monospace faces, three paper stocks (White, Cream, Yellow), adjustable type size, and 50&ndash;80 columns.</p>
+        </div>
+        <div class="feat-card">
+          <div class="feat-num">05 / EXPORT</div>
+          <h3>Styled PDF, PNG &amp; SVG</h3>
+          <p>Export your sheet exactly as it looks on screen—paper grain, uneven ink, and overstrikes split cleanly into letter pages.</p>
+        </div>
+        <div class="feat-card">
+          <div class="feat-num">06 / CONTROL</div>
+          <h3>Backspace Modes &amp; Bell</h3>
+          <p>Write strictly without backspace, move back to overstrike like a real machine, or erase—with a margin bell near line end.</p>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer>
+    <div class="wrap foot-inner">
+      <span>Typewriter &middot; Open Source (MIT) &middot; Built in Rust with GPUI</span>
+      <div class="foot-links">
+        <a href="https://github.com/thehamzaihsan/typewriter" target="_blank" rel="noopener">GitHub</a>
+        <a href="https://github.com/thehamzaihsan/typewriter/releases" target="_blank" rel="noopener">All Releases</a>
+        <a href="https://github.com/thehamzaihsan/typewriter/issues" target="_blank" rel="noopener">Issues</a>
+      </div>
+    </div>
+  </footer>
+
+  <script>
+    const REPO = 'thehamzaihsan/typewriter';
+    const API_REPO = `https://api.github.com/repos/${REPO}`;
+    const API_RELEASES = `https://api.github.com/repos/${REPO}/releases?per_page=30`;
+    const RELEASES_URL = `https://github.com/${REPO}/releases`;
+
+    // Detect user OS for recommended download
+    function detectOS() {
+      const ua = (navigator.userAgent || '').toLowerCase();
+      const plat = (navigator.platform || '').toLowerCase();
+      if (ua.includes('win') || plat.includes('win')) return 'windows';
+      if (ua.includes('mac') || plat.includes('mac')) return 'macos';
+      return 'linux';
+    }
+    const USER_OS = detectOS();
+
+    // Exact HTML5 Canvas replica of Typewriter's src/machine.rs + src/app.rs
+    (function runTypewriterStage() {
+      const canvas = document.getElementById('tw-canvas');
+      const stage = document.getElementById('tw-stage');
+      const input = document.getElementById('tw-input');
+      const ctx = canvas.getContext('2d');
+
+      const W = 960, H = 520;
+      const STRIKE_FROM_BOTTOM = 172;
+      const PLATEN_OVERHANG = 46;
+      const PLATEN_H = 70;
+      const BAIL_ABOVE = 72;
+      const BODY_TOP = 34;
+
+      const FONT_SIZE = 18;
+      const CHAR_W = FONT_SIZE * 0.6;
+      const LINE_H = Math.round(CHAR_W * 1.667);
+      const MARGIN_LEFT = CHAR_W * 6.0;
+      const MARGIN_TOP = LINE_H * 3.2;
+      const COLUMNS = 46;
+      const BELL_BEFORE = 7;
+      const PAPER_W = MARGIN_LEFT * 2 + COLUMNS * CHAR_W;
+      const PAPER_RGB = 0xf4ecd8;
+
+      // Real recorded Hermes Precisa 305 sounds (same OGG files as src/sound.rs)
+      let soundEnabled = true;
+      let lastKeyIdx = -1;
+      const keyFiles = Array.from({ length: 8 }, (_, i) => `sounds/key${i + 1}.ogg`);
+      function playSfx(kind) {
+        if (!soundEnabled) return;
+        let src, vol = 0.72, rate = 1.0;
+        if (kind === 'key') {
+          let i = Math.floor(Math.random() * keyFiles.length);
+          if (i === lastKeyIdx) i = (i + 1) % keyFiles.length;
+          lastKeyIdx = i;
+          src = keyFiles[i];
+          rate = 0.97 + Math.random() * 0.06;
+        } else if (kind === 'space') {
+          src = 'sounds/space.ogg';
+          rate = 0.98 + Math.random() * 0.04;
+        } else if (kind === 'backspace') {
+          src = 'sounds/backspace.ogg';
+          rate = 0.97 + Math.random() * 0.06;
+        } else if (kind === 'return') {
+          src = 'sounds/return.ogg';
+          rate = 0.98 + Math.random() * 0.04;
+        } else if (kind === 'linefeed') {
+          src = 'sounds/linefeed.ogg';
+          rate = 0.98 + Math.random() * 0.04;
+        } else if (kind === 'bell') {
+          src = 'sounds/bell.ogg';
+          vol = 0.85;
+        } else if (kind === 'lock') {
+          src = 'sounds/lock.ogg';
+        } else {
+          return;
+        }
+        try {
+          const a = new Audio(src);
+          a.volume = Math.min(1, vol * (0.9 + Math.random() * 0.2));
+          a.playbackRate = rate;
+          const p = a.play();
+          if (p && typeof p.catch === 'function') p.catch(() => {});
+        } catch (_) {}
+      }
+
+      const state = {
+        rows: [[]],
+        row: 0,
+        col: 0,
+        carriageX: 0,
+        feedY: -3.5,
+        returning: false,
+        lastStrike: -1000,
+        lastTime: performance.now(),
+        userTookOver: false,
+      };
+
+      function hashRng(row, col, layer, code) {
+        let s = (row * 374761393 + col * 668265263 + layer * 2147483647 + code * 1274126177) >>> 0;
+        const next = () => {
+          s = (s ^ (s << 13)) >>> 0;
+          s = (s ^ (s >>> 17)) >>> 0;
+          s = (s ^ (s << 5)) >>> 0;
+          return s / 4294967296;
+        };
+        const dx = (next() * 2 - 1) * 0.6;
+        const dy = (next() * 2 - 1) * 0.6;
+        const alpha = next() < 0.04 ? 0.58 + next() * 0.06 : 0.72 + next() * 0.26;
+        return { dx, dy, alpha: Math.min(0.98, alpha) };
+      }
+
+      function strikeChar(ch, now, audible) {
+        if (state.col >= COLUMNS) {
+          if (audible) playSfx('lock');
+          return;
+        }
+        while (state.rows.length <= state.row) state.rows.push([]);
+        const line = state.rows[state.row];
+        while (line.length <= state.col) line.push([]);
+        if (ch !== ' ') {
+          const cell = line[state.col];
+          const j = hashRng(state.row, state.col, cell.length, ch.charCodeAt(0));
+          cell.push({ ch, dx: j.dx, dy: j.dy, alpha: j.alpha });
+          state.lastStrike = now;
+        }
+        const from = state.col;
+        state.col++;
+        const bellCol = COLUMNS - BELL_BEFORE;
+        if (audible) {
+          playSfx(ch === ' ' ? 'space' : 'key');
+          if (from < bellCol && state.col >= bellCol) playSfx('bell');
+        }
+      }
+
+      function carriageReturn(audible) {
+        const hadText = state.col > 0;
+        state.col = 0;
+        state.row++;
+        state.returning = true;
+        if (audible) playSfx(hadText ? 'return' : 'linefeed');
+      }
+
+      function backspace(audible) {
+        if (state.col > 0) {
+          state.col--;
+          if (audible) playSfx('backspace');
+        } else if (audible) {
+          playSfx('lock');
+        }
+      }
+
+      // Click anywhere on the typewriter to type interactively
+      stage.addEventListener('click', () => {
+        input.focus({ preventScroll: true });
+      });
+
+      input.addEventListener('keydown', (e) => {
+        if (e.metaKey || e.ctrlKey || e.altKey) return;
+        if (e.key === 'Enter') {
+          e.preventDefault();
+          state.userTookOver = true;
+          carriageReturn(true);
+        } else if (e.key === 'Backspace') {
+          e.preventDefault();
+          state.userTookOver = true;
+          backspace(true);
+        } else if (e.key.length === 1) {
+          e.preventDefault();
+          state.userTookOver = true;
+          strikeChar(e.key, performance.now(), true);
+        }
+      });
+
+      // Auto-typing showcase script
+      const script = [
+        "No tabs. No notifications.",
+        "Just paper, ink, and steel typebars.",
+        "",
+        "Click here and start typing..."
+      ].join("\n");
+      let scriptIdx = 0;
+      let nextAutoAt = performance.now() + 700;
+
+      // Drawing helpers mirroring src/machine.rs
+      function hex(n) { return '#' + n.toString(16).padStart(6, '0'); }
+      function rgba(n, a) {
+        return `rgba(${(n >> 16) & 255},${(n >> 8) & 255},${n & 255},${a})`;
+      }
+      function mixHex(a, b, t) {
+        const ch = (v, s) => (v >> s) & 255;
+        const m = (s) => Math.round(ch(a, s) * (1 - t) + ch(b, s) * t);
+        return (m(16) << 16) | (m(8) << 8) | m(0);
+      }
+
+      function roundRectPath(x, y, w, h, r) {
+        if (typeof r === 'number') r = [r, r, r, r];
+        const [tl, tr, br, bl] = r.map(v => Math.max(0, Math.min(v, w / 2, h / 2)));
+        ctx.beginPath();
+        ctx.moveTo(x + tl, y);
+        ctx.lineTo(x + w - tr, y);
+        ctx.quadraticCurveTo(x + w, y, x + w, y + tr);
+        ctx.lineTo(x + w, y + h - br);
+        ctx.quadraticCurveTo(x + w, y + h, x + w - br, y + h);
+        ctx.lineTo(x + bl, y + h);
+        ctx.quadraticCurveTo(x, y + h, x, y + h - bl);
+        ctx.lineTo(x, y + tl);
+        ctx.quadraticCurveTo(x, y, x + tl, y);
+        ctx.closePath();
+      }
+
+      function fillVGrad(x, y, w, h, stops, r = 0, sh = null) {
+        ctx.save();
+        if (sh) {
+          ctx.shadowColor = sh.c;
+          ctx.shadowOffsetX = sh.dx || 0;
+          ctx.shadowOffsetY = sh.dy || 0;
+          ctx.shadowBlur = sh.b || 0;
+        }
+        const g = ctx.createLinearGradient(x, y, x, y + h);
+        for (const [p, col] of stops) g.addColorStop(p, col);
+        ctx.fillStyle = g;
+        roundRectPath(x, y, w, h, r);
+        ctx.fill();
+        ctx.restore();
+      }
+
+      function fillHGrad(x, y, w, h, stops, r = 0, sh = null) {
+        ctx.save();
+        if (sh) {
+          ctx.shadowColor = sh.c;
+          ctx.shadowOffsetX = sh.dx || 0;
+          ctx.shadowOffsetY = sh.dy || 0;
+          ctx.shadowBlur = sh.b || 0;
+        }
+        const g = ctx.createLinearGradient(x, y, x + w, y);
+        for (const [p, col] of stops) g.addColorStop(p, col);
+        ctx.fillStyle = g;
+        roundRectPath(x, y, w, h, r);
+        ctx.fill();
+        ctx.restore();
+      }
+
+      const CHROME_V = [
+        [0.0, '#8d939a'], [0.12, '#f6f8fa'], [0.34, '#c4c9cf'],
+        [0.52, '#5f656c'], [0.66, '#9aa0a7'], [0.84, '#e3e6e9'], [1.0, '#6a7077']
+      ];
+      const CHROME_H = [
+        [0.0, '#737980'], [0.22, '#eef1f4'], [0.45, '#b3b9bf'],
+        [0.7, '#5a6067'], [1.0, '#9ea4ab']
+      ];
+
+      function chromeBar(x, y, w, h, r, sh = null) { fillVGrad(x, y, w, h, CHROME_V, r, sh); }
+      function chromePost(x, y, w, h, r, sh = null) { fillHGrad(x, y, w, h, CHROME_H, r, sh); }
+
+      function screw(cx, cy, d) {
+        fillVGrad(cx - d / 2, cy - d / 2, d, d, [[0, '#f0f2f4'], [1, '#5c6168']], d / 2, { c: 'rgba(0,0,0,0.55)', dy: 1, b: 1.5 });
+        ctx.fillStyle = 'rgba(48,52,58,0.85)';
+        ctx.fillRect(cx - d * 0.36, cy - 0.6, d * 0.72, 1.2);
+      }
+
+      function thickLinePoly(pts, half) {
+        const n = pts.length, left = [], right = [];
+        for (let i = 0; i < n; i++) {
+          const [ax, ay] = pts[Math.max(0, i - 1)];
+          const [bx, by] = pts[Math.min(n - 1, i + 1)];
+          const dx = bx - ax, dy = by - ay;
+          const len = Math.max(1e-3, Math.hypot(dx, dy));
+          const nx = -dy / len, ny = dx / len;
+          const h = half[Math.min(i, half.length - 1)];
+          left.push([pts[i][0] + nx * h, pts[i][1] + ny * h]);
+          right.push([pts[i][0] - nx * h, pts[i][1] - ny * h]);
+        }
+        return left.concat(right.reverse());
+      }
+
+      function fillPoly(pts, fill) {
+        ctx.beginPath();
+        ctx.moveTo(pts[0][0], pts[0][1]);
+        for (let i = 1; i < pts.length; i++) ctx.lineTo(pts[i][0], pts[i][1]);
+        ctx.closePath();
+        ctx.fillStyle = fill;
+        ctx.fill();
+      }
+
+      function drawBehindPaper(g) {
+        const { strikeY: sy, paperLeft: pl, paperWidth: pw } = g;
+        const pr = pl + pw;
+        const xl = pl - PLATEN_OVERHANG;
+        const xr = pr + PLATEN_OVERHANG;
+        const cy = sy + 15;
+        const ptop = cy - PLATEN_H / 2;
+
+        // Rear carriage rail
+        const railY = sy - 112;
+        chromeBar(xl - 24, railY, xr - xl + 48, 9, 4.5, { c: 'rgba(0,0,0,0.35)', dy: 6, b: 8 });
+
+        // Wire paper rest
+        const restY = sy - 150;
+        chromePost(pl - 22, restY, 6, railY - restY + 4, 3);
+        chromePost(pr + 16, restY, 6, railY - restY + 4, 3);
+        chromeBar(pl - 24, restY, pr - pl + 48, 6, 3, { c: 'rgba(0,0,0,0.3)', dy: 4, b: 5 });
+
+        // Black rubber platen cylinder
+        const platenStops = [
+          [0.0, '#050505'], [0.06, '#1b1b1c'], [0.17, '#3a3a3c'],
+          [0.23, '#505053'], [0.29, '#2c2c2e'], [0.45, '#18181a'],
+          [0.68, '#0d0d0e'], [0.86, '#09090a'], [0.93, '#1c1c1e'], [1.0, '#040404']
+        ];
+        fillVGrad(xl, ptop, xr - xl, PLATEN_H, platenStops, 6, { c: 'rgba(0,0,0,0.4)', dy: -4, b: 10 });
+        fillHGrad(xl + 6, ptop + PLATEN_H * 0.205, xr - xl - 12, 2, [[0, 'rgba(255,255,255,0.04)'], [1, 'rgba(255,255,255,0.16)']]);
+        ctx.fillStyle = 'rgba(255,255,255,0.025)';
+        for (let k = 0; k < 3; k++) ctx.fillRect(xl + 4, ptop + PLATEN_H * (0.52 + k * 0.1), xr - xl - 8, 1);
+
+        // Collars, end plates, axles, knurled bakelite knobs
+        for (const side of [-1, 1]) {
+          const edge = side < 0 ? xl : xr;
+          const at = (d, w) => side < 0 ? edge - d - w : edge + d;
+
+          // Metal collar
+          fillVGrad(at(-2, 7), cy - 30, 7, 60, [
+            [0, '#55595e'], [0.2, '#d8dce0'], [0.45, '#8a9097'], [0.75, '#3b3f44'], [1, '#6a6f75']
+          ], 2);
+
+          // Carriage end plate
+          const ew = 11, ex = at(5, ew), eTop = sy - 96, eH = 166;
+          fillHGrad(ex, eTop, ew, eH, [
+            [0, '#2e3135'], [0.3, '#5c6066'], [0.55, '#26282b'], [1, '#121315']
+          ], 3, { c: 'rgba(0,0,0,0.5)', dx: side * 4, dy: 8, b: 12 });
+          ctx.fillStyle = 'rgba(255,255,255,0.35)';
+          ctx.fillRect(ex + 1, eTop, ew - 2, 2);
+          screw(ex + ew / 2, eTop + 16, 7);
+          screw(ex + ew / 2, cy, 8);
+
+          // Chrome hub axle
+          chromeBar(at(16, 9), cy - 11, 9, 22, 2);
+
+          // Knurled bakelite knob
+          const kw = 32, kh = 84, kx = at(24, kw), ky = cy - kh / 2;
+          fillVGrad(kx, ky, kw, kh, [
+            [0, '#050505'], [0.1, '#1d1d1f'], [0.26, '#3b3b3e'],
+            [0.38, '#1c1c1e'], [0.7, '#0b0b0c'], [0.9, '#151516'], [1, '#030303']
+          ], 8, { c: 'rgba(0,0,0,0.55)', dx: side * 3, dy: 7, b: 10 });
+
+          const n = 26, rr = kh / 2 - 2;
+          for (let i = 0; i < n; i++) {
+            const th = -Math.PI / 2 + (i + 0.5) * Math.PI / n;
+            const yy = cy + rr * Math.sin(th);
+            const face = Math.cos(th);
+            const lit = Math.pow(Math.max(0, Math.cos(th + 0.75)), 2);
+            const thick = Math.max(0.5, face * 1.5);
+            ctx.fillStyle = `rgba(255,255,255,${0.03 + 0.2 * lit * face})`;
+            ctx.fillRect(kx + 5, yy - thick / 2, kw - 10, thick);
+            ctx.fillStyle = `rgba(0,0,0,${0.45 * face})`;
+            ctx.fillRect(kx + 5, yy + thick / 2, kw - 10, Math.max(0.5, thick * 0.8));
+          }
+
+          // Bevel rims
+          for (const rx of [kx, kx + kw - 5]) {
+            fillVGrad(rx, ky + 3, 5, kh - 6, [[0, 'rgba(42,42,44,0.95)'], [1, 'rgba(5,5,5,0.95)']], 2.5);
+          }
+          // Inner chrome ring
+          const ringX = side < 0 ? kx + kw - 4 : kx;
+          fillVGrad(ringX, ky + 10, 4, kh - 20, [
+            [0, '#4d5258'], [0.18, '#f2f4f6'], [0.4, '#a9aeb4'], [0.7, '#41464b'], [1, '#7d838a']
+          ], 2);
+          // Outer chrome cap
+          const capX = side < 0 ? kx - 3 : kx + kw - 1;
+          fillVGrad(capX, cy - 15, 4, 30, [
+            [0, '#5a5f65'], [0.25, '#e8ebee'], [0.6, '#6f757c'], [1, '#3d4146']
+          ], 2);
+        }
+      }
+
+      function drawPaper(g) {
+        const { strikeY: sy, paperLeft: pl, paperTop: pt, paperWidth: pw } = g;
+        const clipBottom = sy + 40;
+        const paperH = Math.max(pw * 11 / 8.5, clipBottom - pt + 40);
+
+        ctx.save();
+        ctx.beginPath();
+        ctx.rect(0, 0, W, clipBottom);
+        ctx.clip();
+
+        // Paper sheet gradient + drop shadow
+        fillHGrad(pl, pt, pw, paperH, [
+          [0, '#e8dfc9'], [0.5, '#f4ecd8'], [1, '#f4ecd8']
+        ], 0, { c: 'rgba(0,0,0,0.45)', dy: 6, b: 22 });
+        fillHGrad(pl, pt, pw, paperH, [
+          [0.6, 'rgba(255,255,255,0)'], [1, 'rgba(99,79,54,0.05)']
+        ]);
+
+        // Inked characters
+        ctx.font = `${FONT_SIZE}px 'Special Elite', 'Xanh Mono', monospace`;
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        for (let r = 0; r < state.rows.length; r++) {
+          const y = pt + MARGIN_TOP + r * LINE_H + LINE_H / 2;
+          if (y + LINE_H < -10 || y - LINE_H > clipBottom + 10) continue;
+          const row = state.rows[r];
+          for (let c = 0; c < row.length; c++) {
+            const x = pl + MARGIN_LEFT + c * CHAR_W + CHAR_W / 2;
+            for (const st of row[c]) {
+              ctx.fillStyle = `rgba(19, 22, 28, ${st.alpha})`;
+              ctx.fillText(st.ch, x + st.dx, y + st.dy);
+            }
+          }
+        }
+        ctx.restore();
+      }
+
+      function drawOverPaper(g) {
+        const { strikeX: sx, strikeY: sy, paperLeft: pl, paperWidth: pw, ribbonLift: lift } = g;
+        const pr = pl + pw;
+        const xl = pl - PLATEN_OVERHANG;
+        const xr = pr + PLATEN_OVERHANG;
+        const cy = sy + 15;
+        const ptop = cy - PLATEN_H / 2;
+        const clip = sy + 40;
+
+        // Paper curl shading over platen
+        fillVGrad(pl, ptop - 46, pw, 34, [[0, 'rgba(0,0,0,0)'], [1, 'rgba(0,0,0,0.05)']]);
+        const hi = rgba(mixHex(PAPER_RGB, 0xffffff, 0.6), 0.28);
+        fillVGrad(pl, ptop - 12, pw, 14, [[0, 'rgba(0,0,0,0.05)'], [1, hi]]);
+        fillVGrad(pl, ptop + 2, pw, 14, [[0, hi], [1, 'rgba(0,0,0,0)']]);
+        fillVGrad(pl, sy + 6, pw, clip - sy - 6, [[0, 'rgba(0,0,0,0)'], [1, rgba(mixHex(PAPER_RGB, 0x000000, 0.75), 0.45)]]);
+        ctx.fillStyle = 'rgba(0,0,0,0.18)';
+        ctx.fillRect(pl, ptop, 1, clip - ptop);
+        ctx.fillRect(pr - 1, ptop, 1, clip - ptop);
+
+        // Paper bail arms & bar
+        const by = sy - BAIL_ABOVE, barH = 6, bx0 = xl + 8, bx1 = xr - 8;
+        for (const [ax, s] of [[bx0, -1], [bx1 - 8, 1]]) {
+          chromePost(ax, by, 8, cy - by + 4, 3, { c: 'rgba(0,0,0,0.45)', dx: s * 2, dy: 3, b: 4 });
+          fillVGrad(ax - 4, cy - 6, 16, 16, [[0, '#f3f5f7'], [1, '#50555b']], 8, { c: 'rgba(0,0,0,0.6)', dy: 2, b: 3 });
+          screw(ax + 4, cy + 2, 7);
+        }
+        chromeBar(bx0, by, bx1 - bx0, barH, 3, { c: 'rgba(0,0,0,0.28)', dy: 5, b: 5 });
+
+        // Ivory margin scale strip
+        const scY = by + barH - 0.5, scH = 13, scX0 = pl - 6, scX1 = pr + 6;
+        fillVGrad(scX0, scY, scX1 - scX0, scH, [[0, '#f3ead3'], [1, '#d9cba7']], [0, 0, 2, 2], { c: 'rgba(0,0,0,0.25)', dy: 3, b: 4 });
+        const xStart = pl + MARGIN_LEFT;
+        ctx.fillStyle = 'rgba(43,36,21,0.85)';
+        ctx.font = "7.5px 'Xanh Mono', monospace";
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'top';
+        for (let i = 0; i <= COLUMNS; i++) {
+          const x = xStart + i * CHAR_W;
+          if (x < scX0 + 1 || x > scX1 - 1) continue;
+          const th = i % 10 === 0 ? 6 : i % 5 === 0 ? 4.5 : 2.8;
+          const tw = i % 10 === 0 ? 1.2 : i % 5 === 0 ? 1.0 : 0.8;
+          ctx.fillRect(x - tw / 2, scY, tw, th);
+          if (i % 10 === 0 && i > 0) ctx.fillText(String(i), x, scY + 4.5);
+        }
+
+        // Bail rubber rollers
+        for (const f of [0.25, 0.75]) {
+          const rx = pl + pw * f, rw = 30, rh = 16;
+          fillVGrad(rx - rw / 2, by + barH / 2 - rh / 2, rw, rh, [
+            [0, '#0a0a0a'], [0.22, '#3c3c3f'], [0.4, '#1c1c1e'], [0.8, '#070707'], [1, '#151515']
+          ], 5, { c: 'rgba(0,0,0,0.4)', dy: 4, b: 5 });
+          for (const s of [-1, 1]) chromePost(rx + s * (rw / 2 + 1.5) - 1.5, by - 1, 3, barH + 2, 1);
+        }
+
+        // Carriage-return lever (left)
+        const px0 = xl - 18, py0 = sy - 52;
+        const path = [
+          [px0 + 6, py0], [px0 - 30, py0 - 14], [px0 - 72, py0 - 34],
+          [px0 - 104, py0 - 44], [px0 - 124, py0 - 46]
+        ];
+        const halfs = [5.5, 5.0, 4.4, 4.0, 4.0];
+        const shPath = path.map(([x, y]) => [x + 3, y + 8]);
+        fillPoly(thickLinePoly(shPath, [6.5, 6, 5.5, 5, 5]), 'rgba(0,0,0,0.28)');
+        ctx.beginPath();
+        ctx.ellipse(px0 - 121, py0 - 38, 15, 11, 0, 0, Math.PI * 2);
+        ctx.fillStyle = 'rgba(0,0,0,0.25)';
+        ctx.fill();
+
+        const leverGrad = ctx.createLinearGradient(0, py0 - 50, 0, py0 + 6);
+        leverGrad.addColorStop(0, '#f2f4f6');
+        leverGrad.addColorStop(1, '#5b6168');
+        fillPoly(thickLinePoly(path, halfs), leverGrad);
+        fillPoly(thickLinePoly(path.map(([x, y]) => [x, y - 2.2]), [1]), 'rgba(255,255,255,0.7)');
+
+        const tx = px0 - 126, ty = py0 - 46;
+        ctx.beginPath(); ctx.ellipse(tx, ty, 14, 10.5, 0, 0, Math.PI * 2);
+        ctx.fillStyle = leverGrad; ctx.fill();
+        ctx.beginPath(); ctx.ellipse(tx - 1, ty - 0.5, 11, 7.5, 0, 0, Math.PI * 2);
+        const padGrad = ctx.createLinearGradient(0, ty - 8, 0, ty + 8);
+        padGrad.addColorStop(0, '#c9ced3'); padGrad.addColorStop(1, '#8a9097');
+        ctx.fillStyle = padGrad; ctx.fill();
+        ctx.beginPath(); ctx.ellipse(tx - 4, ty - 3.5, 4.5, 2.2, 0, 0, Math.PI * 2);
+        ctx.fillStyle = 'rgba(255,255,255,0.75)'; ctx.fill();
+
+        fillVGrad(px0 - 6, py0 - 10, 22, 20, [[0, '#e9ecef'], [1, '#484d53']], 5, { c: 'rgba(0,0,0,0.55)', dx: 1, dy: 3, b: 4 });
+        screw(px0 + 5, py0, 9);
+
+        // Two-tone ribbon (black over red)
+        const ribH = 26, restTop = sy + 13, upTop = sy - 12;
+        const rTop = restTop + (upTop - restTop) * lift;
+        const halfV = Math.max(20, 1.8 * CHAR_W + 6), ramp = 30;
+        const rl = sx - 168, rrx = sx + 168;
+        const xs = [rl, sx - halfV - ramp, sx - halfV, sx + halfV, sx + halfV + ramp, rrx];
+        const ys = [restTop, restTop, rTop, rTop, restTop, restTop];
+        const band = (o0, o1, dyExtra = 0) => {
+          const topPts = xs.map((x, i) => [x, ys[i] + o0 + dyExtra]);
+          const botPts = xs.map((x, i) => [x, ys[i] + o1 + dyExtra]).reverse();
+          return topPts.concat(botPts);
+        };
+        const half = ribH / 2;
+        fillPoly(band(2, ribH + 4, 1.5), 'rgba(0,0,0,0.22)');
+        const blkG = ctx.createLinearGradient(0, rTop, 0, restTop + half);
+        blkG.addColorStop(0, '#2a2a2d'); blkG.addColorStop(1, '#0c0c0e');
+        fillPoly(band(0, half), blkG);
+        const redG = ctx.createLinearGradient(0, rTop + half, 0, restTop + ribH);
+        redG.addColorStop(0, '#b3201f'); redG.addColorStop(1, '#7a1012');
+        fillPoly(band(half, ribH), redG);
+        fillPoly(band(0.6, 1.6), 'rgba(255,255,255,0.12)');
+        fillPoly(band(half - 0.4, half + 0.4), 'rgba(0,0,0,0.35)');
+
+        // Fixed ribbon guides
+        for (const s of [-1, 1]) {
+          const gx = sx + s * 160;
+          chromePost(gx - 3, restTop - 4, 6, ribH + 10, 2);
+          fillVGrad(gx - 7, restTop + ribH + 3, 14, 6, [[0, '#d5d9dd'], [1, '#4a4f55']], 2);
+        }
+
+        // Vibrator fork
+        for (const s of [-1, 1]) chromePost(sx + s * (halfV + 3) - 2, rTop - 3, 4, ribH + 6, 1.5);
+        const stemTop = rTop + ribH + 2;
+        chromePost(sx - 3, stemTop, 6, Math.max(0, clip + 4 - stemTop), 1);
+        fillVGrad(sx - halfV - 5, rTop + ribH + 1, 2 * halfV + 10, 3, [[0, '#e8ebee'], [1, '#5d636a']], 1.5);
+
+        // Type guide (chrome U + card-holder wings)
+        const gi = Math.max(14, 1.6 * CHAR_W), postW = 4;
+        const gTop = sy - 13, gBot = sy + 15, barTop = sy + 9;
+        for (const s of [-1, 1]) {
+          const wx = s < 0 ? sx - gi - postW - 64 : sx + gi + postW;
+          chromeBar(wx, barTop, 64, 7, 2.5, { c: 'rgba(0,0,0,0.35)', dy: 3, b: 3 });
+          const lx = s < 0 ? wx : wx + 60;
+          chromePost(lx, barTop - 5, 4, 12, 2);
+        }
+        chromeBar(sx - gi - postW, barTop, 2 * (gi + postW), gBot - barTop, 2);
+        for (const s of [-1, 1]) {
+          const x = s < 0 ? sx - gi - postW : sx + gi;
+          chromePost(x, gTop, postW, gBot - gTop, 2, { c: 'rgba(0,0,0,0.35)', dy: 2, b: 3 });
+        }
+        ctx.fillStyle = 'rgba(34,37,42,0.8)';
+        ctx.fillRect(sx - 0.75, barTop, 1.5, 4);
+      }
+
+      function drawBody(g) {
+        const { strikeX: sx, strikeY: sy, paperWidth: pw } = g;
+        const top = sy + BODY_TOP;
+        const bw = Math.min(W + 40, Math.max(760, pw + 170));
+        const bx = sx - bw / 2;
+        const bh = Math.max(120, H - top + 60);
+        const rad = 48;
+
+        // Glossy black enamel top cover
+        fillVGrad(bx, top, bw, bh, [
+          [0, '#3b3e43'], [0.22, '#15171a'], [0.42, '#0c0d0f'],
+          [0.6, '#1b1d21'], [0.76, '#0a0b0c'], [1, '#060708']
+        ], [rad, rad, 0, 0], { c: 'rgba(0,0,0,0.6)', dy: -3, b: 18 });
+
+        // Top bevel highlight
+        ctx.fillStyle = 'rgba(255,255,255,0.45)';
+        ctx.fillRect(bx + rad * 0.8, top + 1, bw - rad * 1.6, 1.5);
+        fillVGrad(bx + rad * 0.5, top + 2.5, bw - rad, 12, [[0, 'rgba(255,255,255,0.13)'], [1, 'rgba(255,255,255,0)']]);
+        fillVGrad(bx + 30, top + 54, bw - 60, 26, [[0, 'rgba(255,255,255,0)'], [1, 'rgba(255,255,255,0.045)']], 13);
+
+        // Centre segment cover hump
+        const hw = 260, hx = sx - hw / 2, hy = top + 6, hh = 74;
+        fillVGrad(hx, hy, hw, hh, [[0, '#303338'], [1, '#0e0f11']], [30, 30, 18, 18], { c: 'rgba(0,0,0,0.55)', dy: 3, b: 4 });
+        ctx.fillStyle = 'rgba(255,255,255,0.4)';
+        ctx.fillRect(hx + 26, hy + 1, hw - 52, 1.5);
+        fillVGrad(hx + 18, hy + 3, hw - 36, 14, [[0, 'rgba(255,255,255,0.1)'], [1, 'rgba(255,255,255,0)']]);
+
+        // Dark opening + 34 fanned resting typebars
+        const ow = 170, ox = sx - ow / 2, oy = top - 1, oh = 16;
+        fillVGrad(ox, oy, ow, oh, [[0, '#000000'], [1, '#111214']], [0, 0, 8, 8]);
+        const nbars = 34;
+        for (let i = 0; i < nbars; i++) {
+          const t = (i + 0.5) / nbars * 2 - 1;
+          const x = sx + t * (ow / 2 - 10);
+          const depth = 1 - Math.abs(t);
+          fillVGrad(x - 0.6, oy + 3 + 6 * (1 - depth), 1.4, 6 + 4 * depth, [
+            [0, `rgba(191,196,202,${0.25 + 0.35 * depth})`], [1, 'rgba(90,95,102,0)']
+          ]);
+        }
+
+        // Centre chrome plate + red index pointer
+        const plateW = 54, plateY = top + 17;
+        chromeBar(sx - plateW / 2, plateY, plateW, 10, 3, { c: 'rgba(0,0,0,0.6)', dy: 2, b: 3 });
+        screw(sx - plateW / 2 + 7, plateY + 5, 6);
+        screw(sx + plateW / 2 - 7, plateY + 5, 6);
+        const ptrG = ctx.createLinearGradient(0, plateY - 7, 0, plateY + 8);
+        ptrG.addColorStop(0, '#e8392f'); ptrG.addColorStop(1, '#8c1410');
+        fillPoly([[sx, plateY - 7], [sx + 5, plateY + 8], [sx - 5, plateY + 8]], ptrG);
+        fillPoly([[sx, plateY - 5.5], [sx + 1.2, plateY + 1], [sx - 1.2, plateY + 1]], 'rgba(255,255,255,0.45)');
+
+        // Ribbon spool covers (domed with chrome rims)
+        const spoolDx = Math.min(330, Math.max(220, bw * 0.33));
+        const sd = 112, scy = top + 72;
+        for (const s of [-1, 1]) {
+          const scx = sx + s * spoolDx;
+          fillVGrad(scx - sd / 2 - 4, scy - sd / 2 - 4, sd + 8, sd + 8, [[0, '#000000'], [1, '#1f2125']], sd / 2 + 4, { c: 'rgba(0,0,0,0.5)', dy: 4, b: 10 });
+          fillVGrad(scx - sd / 2, scy - sd / 2, sd, sd, [[0, '#f7f8fa'], [1, '#464b51']], sd / 2);
+          fillVGrad(scx - sd / 2 + 3, scy - sd / 2 + 3, sd - 6, sd - 6, [[0, '#5c6168'], [1, '#e6e9ec']], sd / 2 - 3);
+          const dd = sd - 14;
+          fillVGrad(scx - dd / 2, scy - dd / 2, dd, dd, [[0, '#45484e'], [1, '#050506']], dd / 2, { c: 'rgba(0,0,0,0.6)', dy: 1, b: 2 });
+          fillVGrad(scx - dd * 0.36, scy - dd * 0.42, dd * 0.6, dd * 0.36, [[0, 'rgba(255,255,255,0.2)'], [1, 'rgba(255,255,255,0)']], dd * 0.2);
+          ctx.fillStyle = 'rgba(255,255,255,0.35)';
+          roundRectPath(scx - dd * 0.26, scy - dd * 0.33, dd * 0.18, dd * 0.08, dd * 0.05);
+          ctx.fill();
+          ctx.strokeStyle = 'rgba(255,255,255,0.06)';
+          ctx.lineWidth = 1;
+          ctx.beginPath(); ctx.arc(scx, scy, dd * 0.3, 0, Math.PI * 2); ctx.stroke();
+          // Centre chrome button
+          const cbd = 18;
+          fillVGrad(scx - cbd / 2, scy - cbd / 2, cbd, cbd, [[0, '#f4f6f8'], [1, '#4b5056']], cbd / 2, { c: 'rgba(0,0,0,0.6)', dy: 2, b: 3 });
+          ctx.fillStyle = 'rgba(255,255,255,0.8)';
+          roundRectPath(scx - 3.5, scy - 5.5, 5, 3, 1.5);
+          ctx.fill();
+        }
+
+        // Low chrome trim bar
+        const trimY = top + 104;
+        const trimX0 = sx - spoolDx + sd / 2 + 18;
+        const trimX1 = sx + spoolDx - sd / 2 - 18;
+        if (trimX1 > trimX0 + 20 && trimY < H - 4) {
+          chromeBar(trimX0, trimY, trimX1 - trimX0, 4, 2);
+        }
+      }
+
+      function frame(now) {
+        const dt = Math.min(0.05, (now - state.lastTime) / 1000);
+        state.lastTime = now;
+
+        // Auto-type showcase until user types
+        if (!state.userTookOver && scriptIdx < script.length && now >= nextAutoAt) {
+          const ch = script[scriptIdx++];
+          if (ch === '\n') {
+            carriageReturn();
+            nextAutoAt = now + 460;
+          } else {
+            strikeChar(ch, now);
+            nextAutoAt = now + 48 + Math.random() * 55;
+          }
+        }
+
+        // Smooth carriage & paper feed physics (same constants as src/app.rs)
+        const tx = state.col, ty = state.row;
+        const kx = state.returning ? 9.0 : 42.0;
+        const ky = 16.0;
+        state.carriageX += (tx - state.carriageX) * (1 - Math.exp(-kx * dt));
+        state.feedY += (ty - state.feedY) * (1 - Math.exp(-ky * dt));
+        if (Math.abs(tx - state.carriageX) < 0.01) { state.carriageX = tx; state.returning = false; }
+        if (Math.abs(ty - state.feedY) < 0.005) state.feedY = ty;
+
+        const ms = now - state.lastStrike;
+        let ribbonLift = 0;
+        if (ms >= 0 && ms < 28) ribbonLift = ms / 28;
+        else if (ms >= 28 && ms < 100) ribbonLift = 1 - (ms - 28) / 72;
+
+        // HiDPI backing store
+        const dpr = Math.min(window.devicePixelRatio || 1, 2);
+        if (canvas.width !== W * dpr || canvas.height !== H * dpr) {
+          canvas.width = W * dpr;
+          canvas.height = H * dpr;
+        }
+        ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+        ctx.clearRect(0, 0, W, H);
+
+        const strikeX = W / 2;
+        const strikeY = H - STRIKE_FROM_BOTTOM;
+        const paperLeft = strikeX - MARGIN_LEFT - state.carriageX * CHAR_W - CHAR_W / 2;
+        const paperTop = strikeY - LINE_H * 0.64 - MARGIN_TOP - state.feedY * LINE_H;
+        const g = { strikeX, strikeY, paperLeft, paperTop, paperWidth: PAPER_W, ribbonLift };
+
+        drawBehindPaper(g);
+        drawPaper(g);
+        drawOverPaper(g);
+        drawBody(g);
+
+        requestAnimationFrame(frame);
+      }
+
+      requestAnimationFrame(frame);
+    })();
+
+    // Fetch star count
+    fetch(API_REPO)
+      .then(r => r.ok ? r.json() : null)
+      .then(data => {
+        if (data && typeof data.stargazers_count === 'number') {
+          document.getElementById('star-count').textContent = data.stargazers_count.toLocaleString();
+        }
+      })
+      .catch(() => {});
+
+    function formatBytes(bytes) {
+      if (!bytes) return '';
+      const units = ['B', 'KB', 'MB', 'GB'];
+      let v = bytes, u = 0;
+      while (v >= 1024 && u < units.length - 1) { v /= 1024; u++; }
+      return `${v.toFixed(v >= 10 || u === 0 ? 0 : 1)} ${units[u]}`;
+    }
+
+    function classifyAsset(name) {
+      const lower = name.toLowerCase();
+      if (lower.endsWith('.exe')) return { os: 'windows', title: 'Windows', ext: '.exe', desc: 'Standalone 64-bit executable', order: 1 };
+      if (lower.endsWith('.zip') && lower.includes('win')) return { os: 'windows', title: 'Windows', ext: '.zip', desc: 'Portable 64-bit archive', order: 1 };
+      if (lower.endsWith('.dmg')) return { os: 'macos', title: 'macOS', ext: '.dmg', desc: 'Universal (Apple Silicon & Intel)', order: 2 };
+      if (lower.endsWith('.appimage')) return { os: 'linux', title: 'Linux AppImage', ext: '.AppImage', desc: 'Portable x86_64 AppImage', order: 3 };
+      if (lower.endsWith('.flatpak')) return { os: 'linux', title: 'Linux Flatpak', ext: '.flatpak', desc: 'Sandboxed x86_64 bundle', order: 4 };
+      if (lower.endsWith('.tar.gz')) return { os: 'linux', title: 'Linux Binary', ext: '.tar.gz', desc: 'x86_64 binary + desktop files', order: 5 };
+      return null;
+    }
+
+    let allReleases = [];
+
+    function renderRelease(rel) {
+      const meta = document.getElementById('version-meta');
+      const content = document.getElementById('dl-content');
+      const checksumWrap = document.getElementById('checksum-wrap');
+      const relLink = document.getElementById('release-page-link');
+      const heroDlBtn = document.getElementById('hero-dl-btn');
+      const heroDlLabel = document.getElementById('hero-dl-label');
+
+      relLink.href = rel.html_url || RELEASES_URL;
+
+      const date = rel.published_at
+        ? new Date(rel.published_at).toLocaleDateString(undefined, { year: 'numeric', month: 'short', day: 'numeric' })
+        : '';
+      const isLatest = allReleases[0] && allReleases[0].id === rel.id;
+      meta.innerHTML = `${isLatest ? '<span class="badge-latest">Latest</span>' : ''}<span>${date ? 'Released ' + date : ''}</span>`;
+
+      const assets = (rel.assets || []);
+      const checksum = assets.find(a => a.name.toLowerCase().includes('sha256'));
+      checksumWrap.innerHTML = checksum
+        ? `Verify integrity with <a href="${checksum.browser_download_url}">SHA256SUMS.txt</a>.`
+        : 'Built automatically via GitHub Actions.';
+
+      const cards = assets
+        .map(a => ({ asset: a, info: classifyAsset(a.name) }))
+        .filter(x => x.info !== null)
+        .sort((a, b) => a.info.order - b.info.order);
+
+      if (cards.length === 0) {
+        content.innerHTML = `
+          <div class="dl-empty">
+            No prebuilt binaries are attached to <strong>${rel.tag_name}</strong> yet
+            (a GitHub Actions build may still be in progress).
+            <br /><br />
+            <a href="${rel.html_url || RELEASES_URL}" target="_blank" rel="noopener">Check release status on GitHub &rarr;</a>
+          </div>`;
+        return;
+      }
+
+      // Highlight first matching asset for the visitor's OS
+      let recIndex = cards.findIndex(c => c.info.os === USER_OS);
+      if (isLatest && recIndex >= 0) {
+        const rec = cards[recIndex];
+        heroDlBtn.href = rec.asset.browser_download_url;
+        heroDlLabel.textContent = `Download for ${rec.info.title} (${rec.info.ext})`;
+      }
+
+      const grid = document.createElement('div');
+      grid.className = 'dl-grid';
+
+      cards.forEach(({ asset, info }, idx) => {
+        const card = document.createElement('div');
+        card.className = 'dl-card' + (idx === recIndex ? ' recommended' : '');
+        const sizeStr = formatBytes(asset.size);
+        const dlStr = typeof asset.download_count === 'number' && asset.download_count > 0
+          ? ` &middot; ${asset.download_count.toLocaleString()} downloads` : '';
+        card.innerHTML = `
+          <div>
+            <div class="dl-card-top">
+              <div class="dl-os">${info.title}</div>
+              <span class="dl-ext">${info.ext}</span>
+            </div>
+            <div class="dl-desc">${info.desc}</div>
+          </div>
+          <div>
+            <div class="dl-file-info" style="margin-bottom: 12px;">${sizeStr}${dlStr}</div>
+            <a class="dl-action" href="${asset.browser_download_url}">
+              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
+              Download ${info.ext}
+            </a>
+          </div>`;
+        grid.appendChild(card);
+      });
+
+      content.innerHTML = '';
+      content.appendChild(grid);
+    }
+
+    // Fetch all releases from GitHub
+    fetch(API_RELEASES)
+      .then(r => {
+        if (!r.ok) throw new Error('GitHub API ' + r.status);
+        return r.json();
+      })
+      .then(releases => {
+        allReleases = (releases || []).filter(r => !r.draft);
+        const select = document.getElementById('version-select');
+        select.innerHTML = '';
+
+        if (allReleases.length === 0) {
+          select.innerHTML = '<option value="">No releases yet</option>';
+          document.getElementById('version-meta').textContent = 'First release building on GitHub Actions';
+          document.getElementById('dl-content').innerHTML = `
+            <div class="dl-empty">
+              No published releases found yet. Once the GitHub Actions workflow completes, all versions will appear here automatically.
+              <br /><br />
+              <a href="${RELEASES_URL}" target="_blank" rel="noopener">Open GitHub Releases &rarr;</a>
+            </div>`;
+          return;
+        }
+
+        document.getElementById('hero-version').textContent =
+          `Latest ${allReleases[0].tag_name} · Native Rust + GPUI · Windows, macOS & Linux`;
+
+        allReleases.forEach((rel, i) => {
+          const opt = document.createElement('option');
+          opt.value = String(i);
+          opt.textContent = rel.tag_name + (i === 0 ? ' (Latest)' : '') + (rel.prerelease ? ' [Pre-release]' : '');
+          select.appendChild(opt);
+        });
+
+        select.addEventListener('change', () => {
+          const idx = Number(select.value);
+          if (allReleases[idx]) renderRelease(allReleases[idx]);
+        });
+
+        renderRelease(allReleases[0]);
+      })
+      .catch(() => {
+        document.getElementById('version-select').innerHTML = '<option value="">View on GitHub</option>';
+        document.getElementById('version-meta').textContent = 'Offline or GitHub API rate-limited';
+        document.getElementById('dl-content').innerHTML = `
+          <div class="dl-empty">
+            Could not load releases directly from the GitHub API right now.
+            <br /><br />
+            <a href="${RELEASES_URL}" target="_blank" rel="noopener">Download any version on GitHub Releases &rarr;</a>
+          </div>`;
+      });
+  </script>
+</body>
+</html>
