@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<component type="desktop-application">
+  <id>dev.typewriter.Typewriter</id>
+  <metadata_license>CC0-1.0</metadata_license>
+  <project_license>MIT</project_license>
+  <name>Typewriter</name>
+  <summary>Distraction-free writing on a realistic vintage typewriter</summary>
+  <description>
+    <p>
+      Typewriter is a native distraction-free writing app built in Rust with GPUI.
+      A sheet of paper feeds out of a realistic typewriter head at the bottom of the
+      window while you type at a fixed printing point and the carriage moves under it.
+    </p>
+    <ul>
+      <li>Fixed printing point with a moving carriage and animated paper feed</li>
+      <li>Recorded typewriter sounds for keystrokes, carriage return, and margin bell</li>
+      <li>Bundled vintage typewriter fonts and selectable paper stocks</li>
+      <li>Adjustable character shakiness, type size, line width, and backspace modes</li>
+      <li>Export styled pages as PDF, PNG, or SVG</li>
+    </ul>
+  </description>
+  <launchable type="desktop-id">dev.typewriter.Typewriter.desktop</launchable>
+  <content_rating type="oars-1.1" />
+  <categories>
+    <category>Office</category>
+    <category>WordProcessor</category>
+  </categories>
+</component>

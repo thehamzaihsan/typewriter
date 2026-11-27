@@ -51,11 +51,15 @@ pub struct Settings {
     pub autosave: bool,
     /// Show the typing-speed instrument plate at the top.
     pub show_stats: bool,
+    /// Character position jitter scale: 0.0 (none) to 3.0 (heavy); 1.0 = default.
+    pub shakiness: f32,
+    /// Ink opacity variation scale: 0.0 (uniform) to 3.0 (heavy light/dark); 1.0 = default.
+    pub ink_shake: f32,
 }
 
 impl Default for Settings {
     fn default() -> Self {
-        Self { paper: PaperColor::Cream, font: crate::fonts::DEFAULT_FAMILY.to_string(), font_size: 19.0, columns: 60, backspace: BackspaceMode::MoveBack, sound: true, volume: 0.8, bell: true, autosave: false, show_stats: true }
+        Self { paper: PaperColor::Cream, font: crate::fonts::DEFAULT_FAMILY.to_string(), font_size: 19.0, columns: 60, backspace: BackspaceMode::MoveBack, sound: true, volume: 0.8, bell: true, autosave: false, show_stats: true, shakiness: 1.0, ink_shake: 1.0 }
     }
 }
 
@@ -75,11 +79,16 @@ fn parse_bool(s: &str) -> Option<bool> {
 }
 
 fn config_path() -> Option<PathBuf> {
+    // Windows: %APPDATA%\\typewriter
+    #[cfg(windows)]
+    if let Some(appdata) = std::env::var_os("APPDATA").filter(|v| !v.is_empty()) {
+        return Some(PathBuf::from(appdata).join("typewriter").join("settings.conf"));
+    }
     let base = std::env::var_os("XDG_CONFIG_HOME")
         .filter(|v| !v.is_empty())
         .map(PathBuf::from)
         .filter(|p| p.is_absolute())
-        .or_else(|| std::env::var_os("HOME").filter(|v| !v.is_empty()).map(|h| PathBuf::from(h).join(".config")))?;
+        .or_else(|| Some(crate::storage::home_dir().join(".config")))?;
     Some(base.join("typewriter").join("settings.conf"))
 }
 
@@ -117,15 +126,30 @@ impl Settings {
                 "bell" => if let Some(b) = parse_bool(v) { s.bell = b },
                 "autosave" => if let Some(b) = parse_bool(v) { s.autosave = b },
                 "show_stats" => if let Some(b) = parse_bool(v) { s.show_stats = b },
+                "shakiness" => {
+                    if let Ok(n) = v.parse::<f32>() && n.is_finite() {
+                        s.shakiness = n.clamp(0.0, 3.0);
+                    }
+                }
+                "ink_shake" => {
+                    if let Ok(n) = v.parse::<f32>() && n.is_finite() {
+                        s.ink_shake = n.clamp(0.0, 3.0);
+                    }
+                }
                 _ => {}
             }
         }
         s
     }
 
+    /// Effective ink opacity for a strike given `ink_shake` (0.0 = uniform, 1.0 = default).
+    pub fn strike_alpha(&self, base_alpha: f32) -> f32 {
+        (0.98 - (0.98 - base_alpha) * self.ink_shake).clamp(0.15, 1.0)
+    }
+
     fn to_conf(&self) -> String {
         format!(
-            "# Typewriter settings\npaper={}\nfont={}\nfont_size={}\ncolumns={}\nbackspace={}\nsound={}\nvolume={}\nbell={}\nautosave={}\nshow_stats={}\n",
+            "# Typewriter settings\npaper={}\nfont={}\nfont_size={}\ncolumns={}\nbackspace={}\nsound={}\nvolume={}\nbell={}\nautosave={}\nshow_stats={}\nshakiness={}\nink_shake={}\n",
             self.paper.key(),
             self.font,
             self.font_size,
@@ -135,7 +159,9 @@ impl Settings {
             self.volume,
             self.bell,
             self.autosave,
-            self.show_stats
+            self.show_stats,
+            self.shakiness,
+            self.ink_shake
         )
     }
 
@@ -164,14 +190,14 @@ mod tests {
 
     #[test]
     fn round_trip() {
-        let s = Settings { paper: PaperColor::Yellow, font_size: 22.5, columns: 80, backspace: BackspaceMode::Erase, sound: false, volume: 0.25, bell: false, ..Settings::default() };
+        let s = Settings { paper: PaperColor::Yellow, font_size: 22.5, columns: 80, backspace: BackspaceMode::Erase, sound: false, volume: 0.25, bell: false, shakiness: 1.75, ink_shake: 0.5, ..Settings::default() };
         assert_eq!(Settings::from_conf(&s.to_conf()), s);
         assert_eq!(Settings::from_conf(&Settings::default().to_conf()), Settings::default());
     }
 
     #[test]
     fn invalid_and_clamped() {
-        let s = Settings::from_conf("paper=purple\nfont=Comic Sans\nfont_size=99\ncolumns=66\nbackspace=??\nsound=maybe\nvolume=-3\nbell\ngarbage\n");
+        let s = Settings::from_conf("paper=purple\nfont=Comic Sans\nfont_size=99\ncolumns=66\nbackspace=??\nsound=maybe\nvolume=-3\nshakiness=9\nink_shake=9\nbell\ngarbage\n");
         let d = Settings::default();
         assert_eq!(s.paper, d.paper);
         assert_eq!(s.font, d.font);
@@ -180,6 +206,15 @@ mod tests {
         assert_eq!(s.backspace, d.backspace);
         assert_eq!(s.sound, d.sound);
         assert_eq!(s.volume, 0.0);
+        assert_eq!(s.shakiness, 3.0);
+        assert_eq!(s.ink_shake, 3.0);
+        assert_eq!(Settings::from_conf("shakiness=-2\n").shakiness, 0.0);
+        assert_eq!(Settings::from_conf("shakiness=NaN\n").shakiness, 1.0);
+        assert_eq!(Settings::from_conf("ink_shake=-2\n").ink_shake, 0.0);
+        assert_eq!(Settings::from_conf("ink_shake=NaN\n").ink_shake, 1.0);
+        assert!((Settings { ink_shake: 0.0, ..d.clone() }.strike_alpha(0.6) - 0.98).abs() < 1e-6);
+        assert!((d.strike_alpha(0.72) - 0.72).abs() < 1e-6);
+        assert!((Settings { ink_shake: 3.0, ..d.clone() }.strike_alpha(0.58) - 0.15).abs() < 1e-6);
         assert_eq!(Settings::from_conf("columns=76\n").columns, 72);
         assert_eq!(Settings::from_conf("columns=10\nfont_size=NaN\n").columns, 50);
         assert_eq!(Settings::from_conf("font_size=NaN\n").font_size, 19.0);

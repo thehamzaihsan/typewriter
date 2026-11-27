@@ -482,6 +482,24 @@ fn settings_menu(s: &Settings, on: &OnAction) -> impl IntoElement {
                 .collect(),
             on,
         )))
+        .child(setting_row("Character shake", stepper(
+            "tb-shake",
+            format!("{}%", (s.shakiness * 100.0).round() as i32),
+            s.shakiness > 0.0,
+            s.shakiness < 3.0,
+            with_settings(s, |n| n.shakiness = ((n.shakiness * 4.0).round() - 1.0).clamp(0.0, 12.0) / 4.0),
+            with_settings(s, |n| n.shakiness = ((n.shakiness * 4.0).round() + 1.0).clamp(0.0, 12.0) / 4.0),
+            on,
+        )))
+        .child(setting_row("Ink shake", stepper(
+            "tb-ink-shake",
+            format!("{}%", (s.ink_shake * 100.0).round() as i32),
+            s.ink_shake > 0.0,
+            s.ink_shake < 3.0,
+            with_settings(s, |n| n.ink_shake = ((n.ink_shake * 4.0).round() - 1.0).clamp(0.0, 12.0) / 4.0),
+            with_settings(s, |n| n.ink_shake = ((n.ink_shake * 4.0).round() + 1.0).clamp(0.0, 12.0) / 4.0),
+            on,
+        )))
         .child(separator())
         .child(section_label("Backspace"))
         .child(backspace_list(s, on))

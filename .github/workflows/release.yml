@@ -1,0 +1,309 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  linux:
+    name: Linux (tar.gz + AppImage)
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Determine version
+        id: version
+        run: |
+          if [[ "${GITHUB_REF}" == refs/tags/* ]]; then
+            echo "tag=${GITHUB_REF_NAME}" >> "$GITHUB_OUTPUT"
+          else
+            echo "tag=dev-${GITHUB_SHA::7}" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Install system dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            libasound2-dev \
+            libfontconfig1-dev \
+            libvulkan-dev \
+            libwayland-dev \
+            libx11-dev \
+            libxcb1-dev \
+            libxcb-render0-dev \
+            libxcb-shape0-dev \
+            libxcb-xfixes0-dev \
+            libxcb-xkb-dev \
+            libxkbcommon-dev \
+            libxkbcommon-x11-dev \
+            pkg-config
+
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+
+      - name: Build release binary
+        run: cargo build --release --locked
+
+      - name: Package Linux tarball
+        run: |
+          VERSION="${{ steps.version.outputs.tag }}"
+          STAGE="dist/typewriter-${VERSION}-linux-x86_64"
+          mkdir -p "${STAGE}"
+          cp target/release/typewriter "${STAGE}/"
+          cp README.md "${STAGE}/"
+          cp packaging/dev.typewriter.Typewriter.desktop "${STAGE}/"
+          cp packaging/dev.typewriter.Typewriter.metainfo.xml "${STAGE}/"
+          cp -r assets/icons "${STAGE}/icons"
+          tar -C dist -czf "dist/typewriter-${VERSION}-linux-x86_64.tar.gz" "typewriter-${VERSION}-linux-x86_64"
+          rm -rf "${STAGE}"
+
+      - name: Package AppImage
+        run: |
+          VERSION="${{ steps.version.outputs.tag }}"
+          APPDIR="AppDir"
+          APP_ID="dev.typewriter.Typewriter"
+          mkdir -p "${APPDIR}/usr/bin" \
+                   "${APPDIR}/usr/share/applications" \
+                   "${APPDIR}/usr/share/metainfo"
+          install -Dm755 target/release/typewriter "${APPDIR}/usr/bin/typewriter"
+          install -Dm644 "packaging/${APP_ID}.desktop" "${APPDIR}/usr/share/applications/${APP_ID}.desktop"
+          install -Dm644 "packaging/${APP_ID}.desktop" "${APPDIR}/${APP_ID}.desktop"
+          install -Dm644 "packaging/${APP_ID}.metainfo.xml" "${APPDIR}/usr/share/metainfo/${APP_ID}.metainfo.xml"
+          for n in 16 24 32 48 64 128 256 512; do
+            install -Dm644 "assets/icons/hicolor/${n}x${n}/apps/${APP_ID}.png" \
+              "${APPDIR}/usr/share/icons/hicolor/${n}x${n}/apps/${APP_ID}.png"
+          done
+          install -Dm644 "assets/icons/hicolor/scalable/apps/${APP_ID}.svg" \
+            "${APPDIR}/usr/share/icons/hicolor/scalable/apps/${APP_ID}.svg"
+          cp "assets/icons/hicolor/256x256/apps/${APP_ID}.png" "${APPDIR}/${APP_ID}.png"
+          ln -sf "${APP_ID}.png" "${APPDIR}/.DirIcon"
+          cat > "${APPDIR}/AppRun" << 'EOF'
+          #!/bin/sh
+          HERE="$(dirname "$(readlink -f "$0")")"
+          exec "${HERE}/usr/bin/typewriter" "$@"
+          EOF
+          chmod +x "${APPDIR}/AppRun"
+
+          curl -fsSL -o appimagetool \
+            https://github.com/AppImage/appimagetool/releases/download/continuous/appimagetool-x86_64.AppImage
+          chmod +x appimagetool
+          ARCH=x86_64 ./appimagetool --appimage-extract-and-run \
+            "${APPDIR}" "dist/Typewriter-${VERSION}-x86_64.AppImage"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: linux-artifacts
+          path: |
+            dist/*.tar.gz
+            dist/*.AppImage
+
+  linux-flatpak:
+    name: Linux (Flatpak)
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Determine version
+        id: version
+        run: |
+          if [[ "${GITHUB_REF}" == refs/tags/* ]]; then
+            echo "tag=${GITHUB_REF_NAME}" >> "$GITHUB_OUTPUT"
+          else
+            echo "tag=dev-${GITHUB_SHA::7}" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Install Flatpak tooling
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends flatpak flatpak-builder
+          flatpak remote-add --user --if-not-exists flathub https://dl.flathub.org/repo/flathub.flatpakrepo
+          flatpak install --user -y flathub \
+            org.freedesktop.Platform//24.08 \
+            org.freedesktop.Sdk//24.08 \
+            org.freedesktop.Sdk.Extension.rust-stable//24.08
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - name: Vendor Cargo dependencies for offline Flatpak build
+        run: |
+          mkdir -p .cargo
+          cargo vendor --locked vendor > .cargo/config.toml
+
+      - name: Build Flatpak bundle
+        run: |
+          VERSION="${{ steps.version.outputs.tag }}"
+          mkdir -p dist
+          flatpak-builder --user --force-clean --repo=flatpak-repo build-dir \
+            packaging/dev.typewriter.Typewriter.yml
+          flatpak build-bundle flatpak-repo \
+            "dist/Typewriter-${VERSION}-x86_64.flatpak" \
+            dev.typewriter.Typewriter
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: flatpak-artifacts
+          path: dist/*.flatpak
+
+  macos:
+    name: macOS (Universal DMG)
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Determine version
+        id: version
+        run: |
+          if [[ "${GITHUB_REF}" == refs/tags/* ]]; then
+            TAG="${GITHUB_REF_NAME}"
+            echo "tag=${TAG}" >> "$GITHUB_OUTPUT"
+            echo "semver=${TAG#v}" >> "$GITHUB_OUTPUT"
+          else
+            echo "tag=dev-${GITHUB_SHA::7}" >> "$GITHUB_OUTPUT"
+            echo "semver=0.1.0" >> "$GITHUB_OUTPUT"
+          fi
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-apple-darwin,x86_64-apple-darwin
+
+      - uses: Swatinem/rust-cache@v2
+
+      - name: Build universal binary
+        run: |
+          cargo build --release --locked --target aarch64-apple-darwin
+          cargo build --release --locked --target x86_64-apple-darwin
+          mkdir -p dist
+          lipo -create \
+            target/aarch64-apple-darwin/release/typewriter \
+            target/x86_64-apple-darwin/release/typewriter \
+            -output dist/typewriter
+
+      - name: Build macOS .app and .dmg
+        run: |
+          VERSION="${{ steps.version.outputs.tag }}"
+          SEMVER="${{ steps.version.outputs.semver }}"
+          APP_ID="dev.typewriter.Typewriter"
+          APP="dist/Typewriter.app"
+          mkdir -p "${APP}/Contents/MacOS" "${APP}/Contents/Resources"
+          cp dist/typewriter "${APP}/Contents/MacOS/typewriter"
+          chmod +x "${APP}/Contents/MacOS/typewriter"
+
+          ICONSET="dist/AppIcon.iconset"
+          mkdir -p "${ICONSET}"
+          cp "assets/icons/hicolor/16x16/apps/${APP_ID}.png"   "${ICONSET}/icon_16x16.png"
+          cp "assets/icons/hicolor/32x32/apps/${APP_ID}.png"   "${ICONSET}/icon_16x16@2x.png"
+          cp "assets/icons/hicolor/32x32/apps/${APP_ID}.png"   "${ICONSET}/icon_32x32.png"
+          cp "assets/icons/hicolor/64x64/apps/${APP_ID}.png"   "${ICONSET}/icon_32x32@2x.png"
+          cp "assets/icons/hicolor/128x128/apps/${APP_ID}.png" "${ICONSET}/icon_128x128.png"
+          cp "assets/icons/hicolor/256x256/apps/${APP_ID}.png" "${ICONSET}/icon_128x128@2x.png"
+          cp "assets/icons/hicolor/256x256/apps/${APP_ID}.png" "${ICONSET}/icon_256x256.png"
+          cp "assets/icons/hicolor/512x512/apps/${APP_ID}.png" "${ICONSET}/icon_256x256@2x.png"
+          cp "assets/icons/hicolor/512x512/apps/${APP_ID}.png" "${ICONSET}/icon_512x512.png"
+          iconutil -c icns "${ICONSET}" -o "${APP}/Contents/Resources/AppIcon.icns"
+
+          cat > "${APP}/Contents/Info.plist" << EOF
+          <?xml version="1.0" encoding="UTF-8"?>
+          <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+          <plist version="1.0">
+          <dict>
+            <key>CFBundleDevelopmentRegion</key>
+            <string>en</string>
+            <key>CFBundleExecutable</key>
+            <string>typewriter</string>
+            <key>CFBundleIconFile</key>
+            <string>AppIcon</string>
+            <key>CFBundleIdentifier</key>
+            <string>${APP_ID}</string>
+            <key>CFBundleInfoDictionaryVersion</key>
+            <string>6.0</string>
+            <key>CFBundleName</key>
+            <string>Typewriter</string>
+            <key>CFBundlePackageType</key>
+            <string>APPL</string>
+            <key>CFBundleShortVersionString</key>
+            <string>${SEMVER}</string>
+            <key>CFBundleVersion</key>
+            <string>${SEMVER}</string>
+            <key>LSMinimumSystemVersion</key>
+            <string>12.0</string>
+            <key>NSHighResolutionCapable</key>
+            <true/>
+          </dict>
+          </plist>
+          EOF
+
+          codesign --force --deep --sign - "${APP}"
+
+          DMG_STAGE="dist/dmg"
+          mkdir -p "${DMG_STAGE}"
+          cp -R "${APP}" "${DMG_STAGE}/"
+          ln -s /Applications "${DMG_STAGE}/Applications"
+          hdiutil create -volname "Typewriter" -srcfolder "${DMG_STAGE}" -ov -format UDZO \
+            "dist/Typewriter-${VERSION}-macos-universal.dmg"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: macos-artifacts
+          path: dist/*.dmg
+
+  windows:
+    name: Windows (x86_64 EXE)
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Determine version
+        id: version
+        shell: pwsh
+        run: |
+          if ($env:GITHUB_REF -like "refs/tags/*") {
+            "tag=$env:GITHUB_REF_NAME" | Out-File -FilePath $env:GITHUB_OUTPUT -Append
+          } else {
+            "tag=dev-$($env:GITHUB_SHA.Substring(0, 7))" | Out-File -FilePath $env:GITHUB_OUTPUT -Append
+          }
+
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+
+      - name: Build release binary
+        run: cargo build --release --locked
+
+      - name: Stage Windows EXE
+        shell: pwsh
+        run: |
+          $version = "${{ steps.version.outputs.tag }}"
+          New-Item -ItemType Directory -Force -Path dist | Out-Null
+          Copy-Item target\release\typewriter.exe "dist\Typewriter-$version-windows-x86_64.exe"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows-artifacts
+          path: dist/*.exe
+
+  release:
+    name: Publish GitHub Release
+    needs: [linux, linux-flatpak, macos, windows]
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: release-files
+          merge-multiple: true
+
+      - name: Generate SHA256SUMS
+        working-directory: release-files
+        run: sha256sum * > SHA256SUMS.txt
+
+      - uses: softprops/action-gh-release@v2
+        with:
+          generate_release_notes: true
+          files: release-files/*

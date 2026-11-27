@@ -11,8 +11,13 @@ pub struct DocEntry {
     pub modified: SystemTime,
 }
 
-fn home_dir() -> PathBuf {
-    std::env::var_os("HOME").filter(|h| !h.is_empty()).map(PathBuf::from).unwrap_or_else(std::env::temp_dir)
+pub(crate) fn home_dir() -> PathBuf {
+    // HOME on Linux/macOS; USERPROFILE on Windows.
+    ["HOME", "USERPROFILE"]
+        .iter()
+        .find_map(|k| std::env::var_os(k).filter(|h| !h.is_empty()))
+        .map(PathBuf::from)
+        .unwrap_or_else(std::env::temp_dir)
 }
 
 /// ~/Documents/typewriter (created if missing).

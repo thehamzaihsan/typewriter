@@ -1,0 +1,38 @@
+app-id: dev.typewriter.Typewriter
+runtime: org.freedesktop.Platform
+runtime-version: '24.08'
+sdk: org.freedesktop.Sdk
+sdk-extensions:
+  - org.freedesktop.Sdk.Extension.rust-stable
+command: typewriter
+
+finish-args:
+  - --share=ipc
+  - --socket=fallback-x11
+  - --socket=wayland
+  - --device=dri
+  - --socket=pulseaudio
+  - --filesystem=xdg-documents/typewriter:create
+
+build-options:
+  append-path: /usr/lib/sdk/rust-stable/bin
+  env:
+    CARGO_HOME: /run/build/typewriter/cargo
+
+modules:
+  - name: typewriter
+    buildsystem: simple
+    build-commands:
+      - cargo build --release --offline
+      - install -Dm755 target/release/typewriter /app/bin/typewriter
+      - install -Dm644 packaging/dev.typewriter.Typewriter.desktop /app/share/applications/dev.typewriter.Typewriter.desktop
+      - install -Dm644 packaging/dev.typewriter.Typewriter.metainfo.xml /app/share/metainfo/dev.typewriter.Typewriter.metainfo.xml
+      - |
+        for n in 16 24 32 48 64 128 256 512; do
+          install -Dm644 "assets/icons/hicolor/${n}x${n}/apps/dev.typewriter.Typewriter.png" \
+            "/app/share/icons/hicolor/${n}x${n}/apps/dev.typewriter.Typewriter.png"
+        done
+      - install -Dm644 assets/icons/hicolor/scalable/apps/dev.typewriter.Typewriter.svg /app/share/icons/hicolor/scalable/apps/dev.typewriter.Typewriter.svg
+    sources:
+      - type: dir
+        path: ..

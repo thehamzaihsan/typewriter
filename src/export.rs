@@ -132,9 +132,9 @@ text{{font-family:'TW','{family}',monospace;font-size:{fs}px;text-anchor:middle;
                         let _ = write!(
                             svg,
                             r#"<text x="{:.2}" y="{:.2}" fill-opacity="{:.2}">"#,
-                            x + st.dx,
-                            baseline + st.dy,
-                            st.alpha
+                            x + st.dx * s.shakiness,
+                            baseline + st.dy * s.shakiness,
+                            s.strike_alpha(st.alpha)
                         );
                         xml_escape(st.ch, &mut svg);
                         svg.push_str("</text>\n");

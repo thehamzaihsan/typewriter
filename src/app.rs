@@ -347,7 +347,14 @@ impl Typewriter {
             Action::RevealFolder => {
                 self.menu = Menu::None;
                 let dir = storage::docs_dir();
-                if let Err(err) = std::process::Command::new("xdg-open").arg(&dir).spawn() {
+                let opener = if cfg!(target_os = "macos") {
+                    "open"
+                } else if cfg!(windows) {
+                    "explorer"
+                } else {
+                    "xdg-open"
+                };
+                if let Err(err) = std::process::Command::new(opener).arg(&dir).spawn() {
                     self.show_toast(format!("Could not open folder: {err}"));
                 }
             }
@@ -664,14 +671,14 @@ impl Render for Typewriter {
                     ink.push(
                         div()
                             .absolute()
-                            .left(px(x + st.dx))
-                            .top(px(y + st.dy))
+                            .left(px(x + st.dx * s.shakiness))
+                            .top(px(y + st.dy * s.shakiness))
                             .w(px(char_w))
                             .h(px(line_h))
                             .flex()
                             .justify_center()
                             .items_center()
-                            .text_color(hsla(0.62, 0.18, 0.09, st.alpha))
+                            .text_color(hsla(0.62, 0.18, 0.09, s.strike_alpha(st.alpha)))
                             .child(SharedString::from(st.ch.to_string())),
                     );
                 }
