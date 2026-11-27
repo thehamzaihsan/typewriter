@@ -1,0 +1,14 @@
+#!/usr/bin/env xdg-open
+[Desktop Entry]
+Type=Application
+Version=1.0
+Name=Typewriter
+GenericName=Text Editor
+Comment=Distraction-free writing on a realistic vintage typewriter
+Exec=typewriter
+Icon=dev.typewriter.Typewriter
+Terminal=false
+Categories=Office;WordProcessor;
+Keywords=writing;text;editor;
+StartupWMClass=dev.typewriter.Typewriter
+StartupNotify=true
