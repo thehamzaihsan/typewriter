@@ -5,6 +5,10 @@
   <project_license>MIT</project_license>
   <name>Typewriter</name>
   <summary>Distraction-free writing on a realistic vintage typewriter</summary>
+  <developer id="dev.typewriter">
+    <name>Typewriter</name>
+  </developer>
+  <url type="homepage">https://github.com/thehamzaihsan/typewriter</url>
   <description>
     <p>
       Typewriter is a native distraction-free writing app built in Rust with GPUI.
